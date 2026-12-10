@@ -1,13 +1,14 @@
+
 {
     "version": "2.0.0",
     "tasks": [
         {
             "label": "ArduPilot: Configure ESP32-S3 Drone",
-            "type": "shell",
-            "command": "/bin/zsh",
+            "type": "process",
+            "command": "/bin/bash",
             "args": [
-                "-lc",
-                "export IDF_PYTHON_ENV_PATH=/Users/Fabian/.espressif/python_env/idf5.3_py3.10_env && export PATH=\"$IDF_PYTHON_ENV_PATH/bin:$PATH\" && source modules/esp_idf/export.sh && ./waf configure --board=esp32s3drone --debug"
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && ./waf configure --board=esp32s3drone"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
@@ -21,20 +22,35 @@
             "problemMatcher": []
         },
         {
-            "label": "ArduPilot: Build Copter",
-            "type": "shell",
-            "command": "/bin/zsh",
+            "label": "ArduPilot: Configure ESP32-S3 Drone Debug",
+            "type": "process",
+            "command": "/bin/bash",
             "args": [
-                "-lc",
-                "export IDF_PYTHON_ENV_PATH=/Users/Fabian/.espressif/python_env/idf5.3_py3.10_env && export PATH=\"$IDF_PYTHON_ENV_PATH/bin:$PATH\" && source modules/esp_idf/export.sh && ./waf copter"
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && ./waf configure --board=esp32s3drone --debug"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "dependsOn": [
-                "ArduPilot: Configure ESP32-S3 Drone"
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": false,
+                "clear": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "ArduPilot: Build Plane",
+            "type": "process",
+            "command": "/bin/bash",
+            "args": [
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && ./waf plane -j$(nproc)"
             ],
-            "dependsOrder": "sequence",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -45,18 +61,18 @@
                 "focus": false,
                 "clear": true
             },
-            "problemMatcher": []
+            "problemMatcher": ["$gcc"]
         },
         {
             "label": "ArduPilot: Flash ESP32-S3 Drone",
-            "type": "shell",
-            "command": "/bin/zsh",
+            "type": "process",
+            "command": "/bin/bash",
             "args": [
-                "-lc",
-                "export IDF_PYTHON_ENV_PATH=/Users/Fabian/.espressif/python_env/idf5.3_py3.10_env && export PATH=\"$IDF_PYTHON_ENV_PATH/bin:$PATH\" && python -m esptool --chip esp32s3 --port /dev/cu.usbmodem11301 write_flash @flash_args"
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && cd build/esp32s3drone/esp-idf_build && python -m esptool --chip esp32s3 --port /dev/ttyUSB0 --baud 115200 write_flash @flash_args"
             ],
             "options": {
-                "cwd": "${workspaceFolder}/build/esp32s3drone/esp-idf_build"
+                "cwd": "${workspaceFolder}"
             },
             "presentation": {
                 "reveal": "always",
@@ -68,11 +84,11 @@
         },
         {
             "label": "ArduPilot: Start OpenOCD",
-            "type": "shell",
-            "command": "/bin/zsh",
+            "type": "process",
+            "command": "/bin/bash",
             "args": [
-                "-lc",
-                "pkill -x openocd 2>/dev/null || true; exec /Users/Fabian/.espressif/tools/openocd-esp32/v0.12.0-esp32-20240318/openocd-esp32/bin/openocd -s /Users/Fabian/.espressif/tools/openocd-esp32/v0.12.0-esp32-20240318/openocd-esp32/share/openocd/scripts -f board/esp32s3-builtin.cfg -c \"adapter speed 1000\" -c \"init\" -c \"reset halt\" -c \"esp appimage_offset 0x20000\""
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && exec openocd -f board/esp32s3-builtin.cfg -c 'adapter speed 1000' -c 'init' -c 'reset halt' -c 'esp appimage_offset 0x20000'"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
@@ -90,19 +106,14 @@
         {
             "label": "ArduPilot: Start Serial Monitor",
             "type": "process",
-            "command": "/bin/zsh",
+            "command": "/bin/bash",
             "args": [
-                "-lc",
-                "setopt null_glob; devices=(/dev/cu.usb*); if (( ${#devices[@]} == 0 )); then echo \"No USB serial devices found.\"; exit 1; fi; echo \"Select serial device:\"; select device in \"${devices[@]}\"; do if [[ -n \"$device\" ]]; then echo \"Opening $device at 115200 baud...\"; exec python -m serial.tools.miniterm \"$device\" 115200 --raw; else echo \"Invalid selection.\"; fi; done"
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && python -m serial.tools.miniterm /dev/ttyUSB0 115200 --raw"
             ],
             "options": {
-                "cwd": "${workspaceFolder}",
-                "env": {
-                    "IDF_PYTHON_ENV_PATH": "/Users/Fabian/.espressif/python_env/idf5.3_py3.10_env",
-                    "PATH": "/Users/Fabian/.espressif/python_env/idf5.3_py3.10_env/bin:${env:PATH}"
-                }
+                "cwd": "${workspaceFolder}"
             },
-            "isBackground": true,
             "presentation": {
                 "reveal": "always",
                 "panel": "dedicated",
@@ -115,7 +126,7 @@
         {
             "label": "ArduPilot: Build and Flash ESP32-S3 Drone",
             "dependsOn": [
-                "ArduPilot: Build Copter",
+                "ArduPilot: Build Plane",
                 "ArduPilot: Flash ESP32-S3 Drone"
             ],
             "dependsOrder": "sequence",

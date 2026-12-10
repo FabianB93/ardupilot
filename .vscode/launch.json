@@ -1,20 +1,17 @@
+
 {
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "ArduCopter ESP32-S3 Drone: Debug",
+            "name": "ArduPlane ESP32-S3 Drone: Debug",
             "type": "cppdbg",
             "request": "launch",
-
             "program": "${workspaceFolder}/build/esp32s3drone/esp-idf_build/ardupilot.elf",
             "cwd": "${workspaceFolder}",
-
             "MIMode": "gdb",
-            "miDebuggerPath": "/Users/Fabian/.espressif/tools/xtensa-esp-elf-gdb/14.2_20240403/xtensa-esp-elf-gdb/bin/xtensa-esp32s3-elf-gdb",
-
+            "miDebuggerPath": "${env:HOME}/.espressif/tools/xtensa-esp-elf-gdb/14.2_20240403/xtensa-esp-elf-gdb/bin/xtensa-esp32s3-elf-gdb",
             "stopAtEntry": false,
             "externalConsole": false,
-
             "setupCommands": [
                 {
                     "description": "Disable GDB pagination",
@@ -42,9 +39,7 @@
                     "ignoreFailures": true
                 }
             ],
-
             "launchCompleteCommand": "exec-continue",
-
             "logging": {
                 "engineLogging": false,
                 "trace": false,

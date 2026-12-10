@@ -1,11 +1,12 @@
+
 {
     "VsCodeTaskButtons.showCounter": false,
     "VsCodeTaskButtons.tasks": [
         {
             "label": "$(tools) Build",
-            "task": "ArduPilot: Build Copter",
+            "task": "ArduPilot: Build Plane",
             "alignment": "left",
-            "tooltip": "Build ArduPilot Copter"
+            "tooltip": "Build ArduPilot Plane"
         },
         {
             "label": "$(cloud-download) Flash",
@@ -26,5 +27,10 @@
             "tooltip": "Open the ESP32-S3 serial monitor"
         }
     ],
-    "cmake.sourceDirectory": "/Users/Fabian/Documents/GitHub/ardupilot/Tools/ros2/ardupilot_msgs"
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/esp32s3drone/compile_commands.json",
+    "C_Cpp.default.intelliSenseMode": "linux-gcc-x64",
+    "python.defaultInterpreterPath": "${env:HOME}/.espressif/python_env/idf5.3_py3.12_env/bin/python3",
+    "cmake.sourceDirectory": "${workspaceFolder}/Tools/ros2/ardupilot_msgs",
+    "cmake.configureOnOpen": false,
+    "terminal.integrated.defaultProfile.linux": "bash"
 }
