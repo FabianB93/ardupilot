@@ -34,6 +34,7 @@
 #include "driver/spi_common.h"
 #include "driver/gpio.h"
 
+#include "GPIOExpander_MCP23S08.h"
 
 namespace ESP32
 {
@@ -42,7 +43,8 @@ struct SPIDeviceDesc {
     const char *name;
     uint8_t bus;
     uint8_t device;
-    gpio_num_t cs;
+    // a native GPIO number, or an MCP23S08 output (MCP_GPn)
+    int16_t cs;
     uint16_t mode;
     uint32_t lspeed;
     uint32_t hspeed;
@@ -82,6 +84,16 @@ public:
         uint32_t period_usec, AP_HAL::Device::PeriodicCb) override;
     bool adjust_periodic_callback(AP_HAL::Device::PeriodicHandle h, uint32_t period_usec) override;
 
+    /*
+      hold the chip-select active across several transfers, or release it.
+      The bus is held by this device meanwhile, so the speed must not be
+      changed and the caller holds the bus semaphore
+     */
+    bool set_chip_select(bool set) override;
+
+    // clock n bytes of 0xFF with the chip-select inactive
+    bool clock_pulse(uint32_t len) override;
+
 private:
     SPIBus &bus;
     SPIDeviceDesc &device_desc;
@@ -90,7 +102,8 @@ private:
     spi_device_handle_t low_speed_dev_handle;
     spi_device_handle_t high_speed_dev_handle;
     spi_device_handle_t current_handle();
-    void acquire_bus(bool accuire);
+    bool acquire_bus(bool acquire);
+    bool cs_forced = false;
 };
 
 #if defined(HAL_ESP32_SPI_BUSES)
@@ -101,7 +114,11 @@ public:
 
     AP_HAL::SPIDevice *get_device_ptr(const char *name) override;
 
+    // create the buses early so that expander chip-selects are inactive
+    void early_init();
+
 private:
+    SPIBus *find_or_create_bus(uint8_t bus_num);
     SPIBus *buses;
 };
 #endif  // HAL_ESP32_SPI_BUSES

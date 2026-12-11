@@ -19,6 +19,7 @@
 #include <AP_Math/AP_Math.h>
 
 #include "SdCard.h"
+#include "SdCardSPI.h"
 
 #include "esp_vfs_fat.h"
 #include "esp_ota_ops.h"
@@ -255,6 +256,18 @@ void mount_sdcard()
 
 #endif // end spi
 
+#ifdef HAL_ESP32_SD_SPIDEV
+// card on a device of the HAL SPI bus, see SdCardSPI.cpp
+void mount_sdcard()
+{
+    WITH_SEMAPHORE(sem);
+    sdcard_running = sdcard_spidev_mount();
+    if (sdcard_running) {
+        printf("sdcard is mounted\n");
+    }
+}
+#endif // end spidev
+
 bool sdcard_retry(void)
 {
     if (!sdcard_running) {
@@ -265,9 +278,13 @@ bool sdcard_retry(void)
 
 void unmount_sdcard()
 {
+#ifdef HAL_ESP32_SD_SPIDEV
+    sdcard_spidev_unmount();
+#else
     if (card != nullptr) {
         esp_vfs_fat_sdcard_unmount( "/SDCARD", card);
     }
+#endif
     sdcard_running = false;
 }
 

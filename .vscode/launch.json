@@ -45,6 +45,50 @@
                 "trace": false,
                 "traceResponse": false
             }
+        },
+        {
+            "name": "ArduPlane ESP32-S3 Plane: Debug",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/esp32s3plane/esp-idf_build/ardupilot.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "${env:HOME}/.espressif/tools/xtensa-esp-elf-gdb/14.2_20240403/xtensa-esp-elf-gdb/bin/xtensa-esp32s3-elf-gdb",
+            "stopAtEntry": false,
+            "externalConsole": false,
+            "setupCommands": [
+                {
+                    "description": "Disable GDB pagination",
+                    "text": "set pagination off",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Configure remote timeout",
+                    "text": "set remotetimeout 20",
+                    "ignoreFailures": false
+                },
+                {
+                    "description": "Connect to OpenOCD",
+                    "text": "target extended-remote localhost:3333",
+                    "ignoreFailures": false
+                },
+                {
+                    "description": "Reset and halt ESP32-S3",
+                    "text": "monitor reset halt",
+                    "ignoreFailures": false
+                },
+                {
+                    "description": "Flush GDB register cache",
+                    "text": "maintenance flush register-cache",
+                    "ignoreFailures": true
+                }
+            ],
+            "launchCompleteCommand": "exec-continue",
+            "logging": {
+                "engineLogging": false,
+                "trace": false,
+                "traceResponse": false
+            }
         }
     ]
 }

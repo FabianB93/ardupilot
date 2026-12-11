@@ -21,10 +21,13 @@
 #include "I2CDevice.h"
 #include "SPIDevice.h"
 #include "UARTDriver.h"
+#include "UARTDriver_I2C_DDC.h"
+#include "UARTDriver_SC16.h"
 #include "WiFiDriver.h"
 #include "WiFiUdpDriver.h"
 #include "RCInput.h"
 #include "RCOutput.h"
+#include "RCOutput_Hybrid.h"
 #include "GPIO.h"
 #include "Storage.h"
 #include "AnalogIn.h"
@@ -47,8 +50,18 @@ static Empty::UARTDriver serial1Driver;
 #endif
 static ESP32::UARTDriver serial2Driver(2);
 static ESP32::UARTDriver serial3Driver(1);
+#ifdef HAL_ESP32_GPS_DDC_BUS
+// u-blox GPS on I2C (DDC) as SERIAL4
+static ESP32::UARTDriver_I2C_DDC serial4Driver(HAL_ESP32_GPS_DDC_BUS, HAL_ESP32_GPS_DDC_ADDR);
+#else
 static Empty::UARTDriver serial4Driver;
+#endif
+#ifdef HAL_ESP32_SC16_SPI_DEVICE
+// SC16IS740 UART on SPI as SERIAL5
+static ESP32::UARTDriver_SC16 serial5Driver(HAL_ESP32_SC16_SPI_DEVICE);
+#else
 static Empty::UARTDriver serial5Driver;
+#endif
 static Empty::UARTDriver serial6Driver;
 static Empty::UARTDriver serial7Driver;
 static Empty::UARTDriver serial8Driver;
@@ -77,6 +90,8 @@ static ESP32::Storage storageDriver;
 static ESP32::GPIO gpioDriver;
 #if AP_SIM_ENABLED
 static Empty::RCOutput rcoutDriver;
+#elif defined(HAL_ESP32_RCOUT_HYBRID)
+static ESP32::RCOutput_Hybrid rcoutDriver;
 #else
 static ESP32::RCOutput rcoutDriver;
 #endif
@@ -132,6 +147,11 @@ void HAL_ESP32::run(int argc, char * const argv[], Callbacks* callbacks) const
 #if AP_SIM_ENABLED
     AP::sitl()->init();
 #endif  // AP_SIM_ENABLED
+
+#if defined(HAL_ESP32_SPI_DEVICES) && defined(HAL_ESP32_MCP23S08_CS)
+    // make the expander chip-selects inactive as early as possible
+    spiDeviceManager.early_init();
+#endif
 
     ((ESP32::Scheduler *)hal.scheduler)->set_callbacks(callbacks);
     hal.scheduler->init();

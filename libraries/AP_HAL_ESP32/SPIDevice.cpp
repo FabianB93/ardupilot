@@ -39,9 +39,18 @@ SPIBusDesc bus_desc[] = {HAL_ESP32_SPI_BUSES};
 SPIDeviceDesc device_desc[] = {HAL_ESP32_SPI_DEVICES};
 #endif  // HAL_ESP32_SPI_DEVICES
 
+#ifdef HAL_ESP32_MCP23S08_CS
+static MCP23S08CS mcp23s08;
+#endif
+
+#ifndef HAL_ESP32_SPI_BUS_PRIORITY
+// boards whose only SPI devices are not flight critical can lower this
+#define HAL_ESP32_SPI_BUS_PRIORITY Scheduler::SPI_PRIORITY
+#endif
+
 #ifdef HAL_ESP32_SPI_BUSES
 SPIBus::SPIBus(uint8_t _bus):
-    DeviceBus(Scheduler::SPI_PRIORITY), bus(_bus)
+    DeviceBus(HAL_ESP32_SPI_BUS_PRIORITY), bus(_bus)
 {
 
 #ifdef SPIDEBUG
@@ -127,8 +136,7 @@ bool SPIDevice::transfer(const uint8_t *send, uint32_t send_len,
 #endif
     if (!send || !recv) {
         // simplest cases
-        transfer_fullduplex(send, recv, recv_len?recv_len:send_len);
-        return true;
+        return transfer_fullduplex(send, recv, recv_len?recv_len:send_len);
     }
     uint8_t buf[send_len+recv_len];
     if (send_len > 0) {
@@ -137,7 +145,9 @@ bool SPIDevice::transfer(const uint8_t *send, uint32_t send_len,
     if (recv_len > 0) {
         memset(&buf[send_len], 0, recv_len);
     }
-    transfer_fullduplex(buf, buf, send_len+recv_len);
+    if (!transfer_fullduplex(buf, buf, send_len+recv_len)) {
+        return false;
+    }
     if (recv_len > 0) {
         memcpy(recv, &buf[send_len], recv_len);
     }
@@ -154,30 +164,96 @@ bool SPIDevice::transfer_fullduplex(const uint8_t *send, uint8_t *recv, uint32_t
 #ifdef SPIDEBUG
     printf("%s:%d \n", __PRETTY_FUNCTION__, __LINE__);
 #endif
-    acquire_bus(true);
+    // with a forced chip-select the bus is already held
+    const bool old_cs_forced = cs_forced;
+    if (!old_cs_forced && !acquire_bus(true)) {
+        return false;
+    }
     spi_transaction_t t;
     memset(&t, 0, sizeof(t));
     t.length = len*8;
     t.tx_buffer = send;
     t.rxlength = len*8;
     t.rx_buffer = recv;
-    spi_device_transmit(current_handle(), &t);
-    acquire_bus(false);
-    return true;
+    const bool ok = spi_device_transmit(current_handle(), &t) == ESP_OK;
+    // the bus is released also after a failed transfer
+    const bool released = old_cs_forced || acquire_bus(false);
+    return ok && released;
 }
 
-void SPIDevice::acquire_bus(bool accuire)
+bool SPIDevice::set_chip_select(bool set)
+{
+    if (set == cs_forced) {
+        return true;
+    }
+    if (set) {
+        if (!acquire_bus(true)) {
+            return false;
+        }
+        cs_forced = true;
+        return true;
+    }
+    cs_forced = false;
+    return acquire_bus(false);
+}
+
+bool SPIDevice::clock_pulse(uint32_t len)
+{
+    static const uint8_t ones[32] = {
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    };
+    const spi_device_handle_t handle = current_handle();
+    // the chip-select is not touched, the bus handle is only needed if it is not held already
+    if (!cs_forced && spi_device_acquire_bus(handle, portMAX_DELAY) != ESP_OK) {
+        return false;
+    }
+    bool ok = true;
+    while (len > 0 && ok) {
+        const uint32_t n = MIN(len, uint32_t(sizeof(ones)));
+        spi_transaction_t t;
+        memset(&t, 0, sizeof(t));
+        t.length = n*8;
+        t.tx_buffer = ones;
+        ok = spi_device_transmit(handle, &t) == ESP_OK;
+        len -= n;
+    }
+    if (!cs_forced) {
+        spi_device_release_bus(handle);
+    }
+    return ok;
+}
+
+bool SPIDevice::acquire_bus(bool acquire)
 {
 #ifdef SPIDEBUG
     printf("%s:%d \n", __PRETTY_FUNCTION__, __LINE__);
 #endif
-    if (accuire) {
+#ifdef HAL_ESP32_MCP23S08_CS
+    if (MCP23S08CS::is_expander_pin(device_desc.cs)) {
+        // the expander is on the same bus, so its latch is written while
+        // the bus is not held by this device
+        const uint8_t pin = device_desc.cs - ESP32_MCP23S08_CS_BASE;
+        if (acquire) {
+            if (!mcp23s08.select(pin)) {
+                return false;
+            }
+            spi_device_acquire_bus(current_handle(), portMAX_DELAY);
+            return true;
+        }
+        spi_device_release_bus(current_handle());
+        return mcp23s08.deselect(pin);
+    }
+#endif
+    const gpio_num_t cs = (gpio_num_t)device_desc.cs;
+    if (acquire) {
         spi_device_acquire_bus(current_handle(), portMAX_DELAY);
-        gpio_set_level(device_desc.cs, 0);
+        gpio_set_level(cs, 0);
     } else {
-        gpio_set_level(device_desc.cs, 1);
+        gpio_set_level(cs, 1);
         spi_device_release_bus(current_handle());
     }
+    return true;
 }
 
 AP_HAL::Semaphore *SPIDevice::get_semaphore()
@@ -202,6 +278,67 @@ bool SPIDevice::adjust_periodic_callback(AP_HAL::Device::PeriodicHandle h, uint3
 }
 
 #ifdef HAL_ESP32_SPI_DEVICES
+SPIBus *SPIDeviceManager::find_or_create_bus(uint8_t bus_num)
+{
+    SPIBus *busp;
+    for (busp = buses; busp; busp = (SPIBus *)busp->next) {
+        if (busp->bus == bus_num) {
+            return busp;
+        }
+    }
+
+    // create a new one
+    busp = NEW_NOTHROW SPIBus(bus_num);
+    if (busp == nullptr) {
+        return nullptr;
+    }
+    busp->next = buses;
+    busp->bus = bus_num;
+
+    // deassert all native CSes on the bus
+#ifdef HAL_ESP32_MCP23S08_CS
+    uint8_t mcp_cs_mask = 0;
+#endif
+    for (uint8_t i = 0; i<ARRAY_SIZE(device_desc); i++) {
+        SPIDeviceDesc &curr_desc = device_desc[i];
+        if (bus_num != curr_desc.bus) {
+            continue;
+        }
+#ifdef HAL_ESP32_MCP23S08_CS
+        if (MCP23S08CS::is_expander_pin(curr_desc.cs)) {
+            mcp_cs_mask |= 1U << (curr_desc.cs - ESP32_MCP23S08_CS_BASE);
+            continue;
+        }
+#endif
+        const gpio_num_t cs = (gpio_num_t)curr_desc.cs;
+        esp_rom_gpio_pad_select_gpio(cs);
+        gpio_set_direction(cs, GPIO_MODE_OUTPUT);
+        gpio_set_level(cs, 1);
+    }
+    buses = busp;
+
+#ifdef HAL_ESP32_MCP23S08_CS
+    if (bus_num == HAL_ESP32_MCP23S08_BUS) {
+#ifdef HAL_ESP32_MCP23S08_IDLE_CS_MASK
+        // chip-selects of devices that have no driver are kept inactive too,
+        // so they cannot listen to the bus or drive MISO
+        mcp_cs_mask |= HAL_ESP32_MCP23S08_IDLE_CS_MASK;
+#endif
+    }
+    if (bus_num == HAL_ESP32_MCP23S08_BUS && mcp_cs_mask != 0) {
+        mcp23s08.init(bus_desc[bus_num].host, HAL_ESP32_MCP23S08_CS, mcp_cs_mask);
+    }
+#endif
+    return busp;
+}
+
+void SPIDeviceManager::early_init()
+{
+#ifdef HAL_ESP32_MCP23S08_CS
+    find_or_create_bus(HAL_ESP32_MCP23S08_BUS);
+#endif
+}
+
 AP_HAL::SPIDevice *
 SPIDeviceManager::get_device_ptr(const char *name)
 {
@@ -222,35 +359,9 @@ SPIDeviceManager::get_device_ptr(const char *name)
 #ifdef SPIDEBUG
     printf("%s:%d 222\n", __PRETTY_FUNCTION__, __LINE__);
 #endif
-    // find the bus
-    SPIBus *busp;
-    for (busp = buses; busp; busp = (SPIBus *)busp->next) {
-        if (busp->bus == desc.bus) {
-            break;
-        }
-    }
-
-#ifdef SPIDEBUG
-    printf("%s:%d 333\n", __PRETTY_FUNCTION__, __LINE__);
-#endif
+    SPIBus *busp = find_or_create_bus(desc.bus);
     if (busp == nullptr) {
-        // create a new one
-        busp = NEW_NOTHROW SPIBus(desc.bus);
-        if (busp == nullptr) {
-            return nullptr;
-        }
-        busp->next = buses;
-        busp->bus = desc.bus;
-        // deassert all CSes on the bus
-        for (i = 0; i<ARRAY_SIZE(device_desc); i++) {
-            SPIDeviceDesc &curr_desc = device_desc[i];
-            if (desc.bus == curr_desc.bus) {
-                esp_rom_gpio_pad_select_gpio(curr_desc.cs);
-                gpio_set_direction(curr_desc.cs, GPIO_MODE_OUTPUT);
-                gpio_set_level(curr_desc.cs, 1);
-            }
-        }
-        buses = busp;
+        return nullptr;
     }
 
 #ifdef SPIDEBUG

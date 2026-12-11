@@ -30,8 +30,12 @@
 namespace ESP32
 {
 
+class RCOutput_Hybrid;
+
 class RCOutput : public AP_HAL::RCOutput
 {
+    friend class RCOutput_Hybrid;
+
 public:
     RCOutput() {};
 
@@ -98,6 +102,12 @@ public:
 
     void timer_tick() override;
 
+protected:
+    /*
+      apply the safety switch state to a pulse width of a channel. A
+      subclass that maps channels differently can override this
+     */
+    virtual uint16_t safety_adjust(uint8_t chan, uint16_t period_us) const;
 
 private:
 

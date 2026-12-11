@@ -131,6 +131,82 @@
             ],
             "dependsOrder": "sequence",
             "problemMatcher": []
+        },
+        {
+            "label": "ArduPilot: Configure ESP32-S3 Plane",
+            "type": "process",
+            "command": "/bin/bash",
+            "args": [
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && ./waf configure --board=esp32s3plane"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": false,
+                "clear": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "ArduPilot: Configure ESP32-S3 Plane Debug",
+            "type": "process",
+            "command": "/bin/bash",
+            "args": [
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && ./waf configure --board=esp32s3plane --debug"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": false,
+                "clear": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "ArduPilot: Flash ESP32-S3 Plane",
+            "type": "process",
+            "command": "/bin/bash",
+            "args": [
+                "-c",
+                "unset IDF_PATH; source modules/esp_idf/export.sh && cd build/esp32s3plane/esp-idf_build && python -m esptool --chip esp32s3 --port /dev/ttyUSB0 --baud 115200 write_flash @flash_args"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": false,
+                "clear": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "ArduPilot: Build and Flash ESP32-S3 Plane",
+            "dependsOn": [
+                "ArduPilot: Build Plane",
+                "ArduPilot: Flash ESP32-S3 Plane"
+            ],
+            "dependsOrder": "sequence",
+            "problemMatcher": []
+        },
+        {
+            "label": "ArduPilot: Build and Flash ESP32-S3 Plane Debug",
+            "dependsOn": [
+                "ArduPilot: Configure ESP32-S3 Plane Debug",
+                "ArduPilot: Build Plane",
+                "ArduPilot: Flash ESP32-S3 Plane"
+            ],
+            "dependsOrder": "sequence",
+            "problemMatcher": []
         }
     ]
 }

@@ -1,0 +1,21 @@
+# Default parameters for the ESP32-S3 Plane
+
+# INA260 on the Power Deck (I2C1, 0x40), 21 = INA2XX
+BATT_MONITOR,21
+
+# ExpressLRS receiver on SERIAL3 (UART1, GPIO6 RX / GPIO16 TX): 23 = RCIN (CRSF).
+# The baud rate is negotiated by the RC protocol detection.
+SERIAL3_PROTOCOL,23
+
+# take RSSI and link quality from the receiver protocol: 3 = ReceiverProtocol
+RSSI_TYPE,3
+
+# u-blox MAX-M10S on the GPS Deck, read through I2C (DDC) as SERIAL4: 5 = GPS
+SERIAL4_PROTOCOL,5
+GPS1_TYPE,1
+
+# Walksnail Avatar VTX on the SC16IS740 UART (SERIAL5): 42 = DisplayPort at 115200 baud,
+# OSD_TYPE 5 = MSP_DISPLAYPORT
+SERIAL5_PROTOCOL,42
+SERIAL5_BAUD,115
+OSD_TYPE,5

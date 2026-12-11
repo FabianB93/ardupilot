@@ -464,17 +464,10 @@ void RCOutput::push()
         return;
     }
 
-    bool safety_on = hal.util->safety_switch_state() == AP_HAL::Util::SAFETY_DISARMED;
-
     for (uint8_t i = 0; i < MAX_CHANNELS; i++) {
         if ((1U<<i) & _pending_mask) {
-            uint32_t period_us = _pending[i];
-
-            // If safety is on and safety mask not bypassing
-            if (safety_on && !(safety_mask & (1U<<(i)))) {
-                // safety is on, override pwm
-                period_us = safe_pwm[i];
-            }
+            // if safety is on and safety mask not bypassing, the pwm is overridden
+            const uint32_t period_us = safety_adjust(i, _pending[i]);
             write_int(i, period_us);
         }
     }
@@ -496,11 +489,7 @@ void RCOutput::write_int(uint8_t chan, uint16_t period_us)
         return;
     }
 
-    bool safety_on = hal.util->safety_switch_state() == AP_HAL::Util::SAFETY_DISARMED;
-    if (safety_on && !(safety_mask & (1U<<(chan)))) {
-        // safety is on, override pwm
-        period_us = safe_pwm[chan];
-    }
+    period_us = safety_adjust(chan, period_us);
 
     pwm_chan &ch = pwm_chan_list[chan];
     const uint16_t max_period_us = SERVO_TIMEBASE_RESOLUTION_HZ/SERVO_DEFAULT_FREQ_HZ;
@@ -546,6 +535,16 @@ void RCOutput::write_int(uint8_t chan, uint16_t period_us)
     // it keeps it permanently HIGH; intermediate duty cycles use MCPWM.
     ESP_ERROR_CHECK(mcpwm_comparator_set_compare_value(ch.h_cmpr, compare_value));
     ESP_ERROR_CHECK(mcpwm_generator_set_force_level(ch.h_gen, force_level, true));
+}
+
+uint16_t RCOutput::safety_adjust(uint8_t chan, uint16_t period_us) const
+{
+    const bool safety_on = hal.util->safety_switch_state() == AP_HAL::Util::SAFETY_DISARMED;
+    if (safety_on && !(safety_mask & (1U<<(chan)))) {
+        // safety is on, override pwm
+        return safe_pwm[chan];
+    }
+    return period_us;
 }
 
 /*

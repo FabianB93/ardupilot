@@ -1,0 +1,257 @@
+# Moritz Fabian Bruch
+#
+# ArduPilot hardware definition for the custom ESP32-S3 fixed-wing board.
+#
+# Derived from esp32s3drone. See HARDWARE.md and IMPLEMENTATION_STATUS.md
+# in this directory for the schematic reference and the implementation state.
+#
+# Enabled:
+# - BMI088 IMU, internal IIS2MDC compass (I2C0), BME280 barometer (I2C1)
+# - INA260 battery monitor on the Power Deck (I2C1, parameters in defaults.parm)
+# - PCA9685 servo outputs and the native ESC output as a hybrid RCOutput
+# - ExpressLRS/CRSF on UART1, GPIO6 (RX) / GPIO16 (TX), as SERIAL3
+# - MAX-M10S GPS through I2C/DDC as SERIAL4 and the external IIS2MDC (I2C1)
+# - SC16IS740 UART expander on SPI as SERIAL5 (MSP DisplayPort)
+# - SD card on SPI for logging
+# - SPI chip-selects through the MCP23S08
+# - UART0 via CP2102N, WiFi (MAVLink)
+#
+# Not supported: nRF24L01P, flow sensor connector, BQ27441 fuel gauge.
+#
+# Deliberately not enabled for this board:
+# - OV2640 camera and H.264 streaming (HAL_ESP32_H264_STREAMING is not defined)
+# - Brushed motor outputs MOT_1..MOT_4 (GPIO15, 7, 41, 40)
+# - RMT/SBUS RC input on GPIO6
+
+define HAL_ESP32_BOARD_NAME "esp32s3plane"
+
+
+# ----------------------------------------------------------------------
+# I2C buses
+# ----------------------------------------------------------------------
+#
+# I2C0 (GPIO4 SDA / GPIO5 SCL), on the flight controller:
+#   BMI088 accelerometer 0x18
+#   BMI088 gyroscope     0x69
+#   IIS2MDC compass      0x1E
+#   PCA9685 (Power Deck) 0x40, not enabled yet
+#
+# I2C1 (GPIO39 SDA / GPIO38 SCL), also routed to the Power Deck and GPS Deck:
+#   BME280 barometer     0x77
+#   INA260 (Power Deck)  0x40, not enabled yet
+#   MAX-M10S (GPS Deck)  0x42, not enabled yet
+#   IIS2MDC (GPS Deck)   0x1E, not enabled yet
+#   BQ27441 fuel gauge   0x55, not used on this board
+#
+# I2C1 is marked external because it also serves the plug-in decks.
+#
+#             Port       SDA          SCL          Speed     Internal Soft
+ESP32_I2CBUS  I2C_NUM_0  GPIO_NUM_4   GPIO_NUM_5   400*KHZ   true     false
+ESP32_I2CBUS  I2C_NUM_1  GPIO_NUM_39  GPIO_NUM_38  400*KHZ   false    false
+
+
+# ----------------------------------------------------------------------
+# Inertial sensor
+# ----------------------------------------------------------------------
+#
+# The BMI088 PS pin is tied to VDD (I2C mode). SDO1 = GND selects the
+# accelerometer address 0x18, SDO2 = VDD selects the gyroscope address 0x69.
+#
+# The orientation of the board in the airframe is not determined yet,
+# ROTATION_NONE is a placeholder.
+#
+# GPIO8 is connected to MPU_INT, but the BMI088 backend uses periodic reads.
+
+IMU BMI088 I2C:0:0x18 I2C:0:0x69 ROTATION_NONE
+
+define AP_INERTIALSENSOR_BMI088_ENABLED 1
+define INS_MAX_INSTANCES 1
+
+define HAL_BMI088_DRDY_PIN GPIO_NUM_8
+
+
+# ----------------------------------------------------------------------
+# Compass
+# ----------------------------------------------------------------------
+#
+# Internal IIS2MDC on the flight controller PCB (I2C0).
+# The orientation is a placeholder until the physical installation is known.
+
+COMPASS IIS2MDC I2C:0:0x1E false ROTATION_NONE
+
+# External IIS2MDC on the GPS Deck (I2C1). Not present without the GPS Deck.
+# The orientation is a placeholder, it is set by COMPASS_ORIENT parameters.
+COMPASS IIS2MDC I2C:1:0x1E true ROTATION_NONE
+
+define AP_COMPASS_IIS2MDC_ENABLED 1
+define AP_COMPASS_PROBING_ENABLED 0
+
+
+# ----------------------------------------------------------------------
+# Barometer
+# ----------------------------------------------------------------------
+#
+# ArduPilot uses the BMP280 backend for both BMP280 and BME280.
+
+BARO BMP280 I2C:1:0x77
+
+define AP_BARO_BMP280_ENABLED 1
+define HAL_BARO_ALLOW_INIT_NO_BARO 1
+
+
+# ----------------------------------------------------------------------
+# SPI bus and MCP23S08 chip-selects
+# ----------------------------------------------------------------------
+#
+# SCLK GPIO1, MOSI GPIO2, MISO GPIO42.
+#
+# The chip-selects of all SPI devices (CS_RF, CS_EXT1, CS_FL, CS_SD) are outputs
+# of the MCP23S08 on the same bus, whose own chip-select is GPIO17 (MCP_CS).
+# A device uses MCP_GPn as its chip-select, see GPIOExpander_MCP23S08.h.
+# The expander outputs are inactive (high) from HAL start-up on, until then
+# they float because the expander powers up with all pins as inputs.
+#
+# The GPn of CS_EXT1 is derived from the schematic geometry and has to be
+# verified against the netlist.
+#
+#             Host       DMA                 MOSI         MISO          SCLK
+ESP32_SPIBUS  SPI2_HOST  SPI_DMA_CH_AUTO     GPIO_NUM_2   GPIO_NUM_42   GPIO_NUM_1
+
+define HAL_ESP32_MCP23S08_BUS 0
+define HAL_ESP32_MCP23S08_CS GPIO_NUM_17
+
+define MCP_CS_EXT1 MCP_GP2
+
+define MCP_CS_SD MCP_GP7
+
+# Chip-selects of the devices without a driver (CS_RF = GP0, CS_FL = GP6)
+# are driven inactive too. They have no pull-ups on the board.
+define HAL_ESP32_MCP23S08_IDLE_CS_MASK 0x41
+
+# The only SPI device is not flight critical, so the SPI bus thread runs at a
+# low priority (see Scheduler.h for the priorities of the other tasks).
+define HAL_ESP32_SPI_BUS_PRIORITY 4
+
+# SC16IS740 UART expander on the Power Deck: SPI mode 0, at most 4 MHz.
+# It appears as SERIAL5 with a 14.7456 MHz crystal. The interrupt pin is not
+# connected, the FIFOs are polled.
+define HAL_ESP32_SC16_SPI_DEVICE "sc16is740"
+define HAL_ESP32_SC16_XTAL_HZ 14745600
+#
+#             Name        Bus  Dev  CS           Mode  Low speed  High speed
+ESP32_SPIDEV  sc16is740   0    0    MCP_CS_EXT1  0     1*MHZ      4*MHZ
+
+# SD card in SPI mode, SPI mode 0. The card is initialised at 400 kHz.
+ESP32_SPIDEV  sdcard      0    1    MCP_CS_SD    0     400*KHZ    10*MHZ
+
+
+# ----------------------------------------------------------------------
+# Battery monitor
+# ----------------------------------------------------------------------
+#
+# The INA260 on the Power Deck is on I2C1 at 0x40. The default bus of the
+# INA2xx backend is 0, where 0x40 is the PCA9685, so the bus must be set here.
+# BATT_MONITOR is selected in defaults.parm.
+
+define HAL_BATTMON_INA2XX_BUS 1
+
+
+# ----------------------------------------------------------------------
+# RC input
+# ----------------------------------------------------------------------
+#
+# HAL_ESP32_RCIN and HAL_ESP32_RMT_RX_PIN_NUMBER are intentionally not
+# defined: GPIO6 is the UART1 receive pin of the ExpressLRS receiver, see the
+# serial ports below. RC input uses the CRSF protocol on that serial port.
+
+
+# ----------------------------------------------------------------------
+# GPS
+# ----------------------------------------------------------------------
+#
+# The u-blox MAX-M10S on the GPS Deck is read through its I2C (DDC)
+# interface at 0x42 on I2C1 and appears as SERIAL4. Its UART pins are not
+# used, they share their nets with the ExpressLRS UART.
+# GPS and SERIAL4 are configured in defaults.parm.
+
+define HAL_ESP32_GPS_DDC_BUS 1
+define HAL_ESP32_GPS_DDC_ADDR 0x42
+
+
+# ----------------------------------------------------------------------
+# Actuator outputs
+# ----------------------------------------------------------------------
+#
+# Native output (HAL_ESP32_RCOUT index 0):
+#   SERVO_PWM (GPIO18) drives the external brushless ESC signal input.
+#   The four brushed motor gate drivers (GPIO15, 7, 41, 40) are not
+#   configured; their gates have external 10k pull-downs to PGND.
+#
+# PCA9685 on the Power Deck (I2C0, 0x40), channels as wired in the schematic:
+#   PWM_SERVO1 = LED7, PWM_SERVO2 = LED6, PWM_SERVO3 = LED5,
+#   PWM_SERVO4 = LED10, PWM_SERVO5 = LED9, PWM_SERVO6 = LED8
+#
+# Logical ArduPilot outputs (SERVOn, n-th entry of the map):
+#   SERVO1 = LED7, SERVO2 = LED6, SERVO3 = GPIO18 (ESC, ArduPlane throttle),
+#   SERVO4 = LED5, SERVO5 = LED10, SERVO6 = LED9, SERVO7 = LED8
+#
+# The PCA9685 output enable pin is tied to ground and its internal oscillator
+# is used, so the pulse widths are only as accurate as that oscillator.
+
+ESP32_RCOUT GPIO_NUM_18
+
+define HAL_ESP32_PCA9685_BUS 0
+define HAL_ESP32_PCA9685_ADDR 0x40
+define HAL_ESP32_RCOUT_MAP { RCOUT_PCA9685(7), RCOUT_PCA9685(6), RCOUT_NATIVE(0), RCOUT_PCA9685(5), RCOUT_PCA9685(10), RCOUT_PCA9685(9), RCOUT_PCA9685(8) }
+
+
+# ----------------------------------------------------------------------
+# Serial ports
+# ----------------------------------------------------------------------
+#
+# The entries are the HAL serial ports in the order of the table index:
+#   entry 0 = UART0 = console (CP2102N USB-to-UART converter)
+#   entry 1 = UART1 = SERIAL3: ExpressLRS receiver (CRSF)
+#
+# The ExpressLRS receiver TX goes to GPIO6 (schematic net GPS_RXD) and its RX
+# to GPIO16 (GPS_TXD). The MAX-M10S UART pins of the GPS Deck are on the same
+# nets and must be disconnected, the GPS uses I2C.
+#
+# ESP32_SERIAL ordering:
+#   Port, RX, TX
+
+ESP32_SERIAL UART_NUM_0 GPIO_NUM_44 GPIO_NUM_43
+ESP32_SERIAL UART_NUM_1 GPIO_NUM_6  GPIO_NUM_16
+
+
+# ----------------------------------------------------------------------
+# WiFi
+# ----------------------------------------------------------------------
+#
+# 1 = MAVLink over TCP
+# 2 = MAVLink over UDP
+
+define HAL_ESP32_WIFI 1
+
+define WIFI_SSID "ardupilot123"
+define WIFI_PWD  "ardupilot123"
+
+
+# ----------------------------------------------------------------------
+# Filesystem and logging
+# ----------------------------------------------------------------------
+#
+# The SD card is on the shared SPI bus with its chip-select behind the MCP23S08.
+# The ESP-IDF sdspi and sdmmc drivers cannot be used for that, so the card is
+# driven through the "sdcard" SPI device by SdCardSPI.cpp. HAL_ESP32_SDMMC and
+# HAL_ESP32_SDSPI must not be defined.
+# Logs are written to /SDCARD/APM/LOGS.
+
+define HAL_ESP32_SDCARD 1
+define HAL_ESP32_SD_SPIDEV "sdcard"
+
+define HAVE_FILESYSTEM_SUPPORT 1
+define LOGGER_MAVLINK_SUPPORT 1
+define HAL_OS_POSIX_IO 1
+
+define HAL_LOGGING_BACKENDS_DEFAULT 1

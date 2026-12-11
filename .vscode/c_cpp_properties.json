@@ -1,0 +1,15 @@
+{
+    "configurations": [
+        {
+            "name": "ESP32-S3 Drone",
+            "compileCommands": "${workspaceFolder}/build/esp32s3plane/compile_commands.json",
+            "intelliSenseMode": "linux-gcc-x64"
+        },
+        {
+            "name": "ESP32-S3 Plane",
+            "compileCommands": "${workspaceFolder}/build/esp32s3plane/compile_commands.json",
+            "intelliSenseMode": "linux-gcc-x64"
+        }
+    ],
+    "version": 4
+}
